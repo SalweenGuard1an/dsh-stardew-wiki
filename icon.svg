@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="星露谷手记">
+  <rect width="64" height="64" rx="15" fill="#174847"/>
+  <g stroke-linecap="round" stroke-linejoin="round" stroke-width="3">
+    <path d="M9 28q11-4 23 3 12-7 23-3v23q-11-3-23 3-12-6-23-3Z" fill="#d69045" stroke="#d69045"/>
+    <path d="M9 24q11-4 23 3 12-7 23-3v22q-11-3-23 3-12-6-23-3Z" fill="#fff2c7" stroke="#fff2c7"/>
+    <path d="M32 29v20" stroke="#d69045"/>
+    <path d="M15 31l10 2m-10 5 7 1m17-6 10-2m-10 9 7-2" stroke="#bf8f60"/>
+    <path d="M32 24q1-13 12-13M32 23q-3-7-11-9" fill="none" stroke="#a3d378"/>
+  </g>
+  <path d="M32 19q1-14 17-12-2 14-17 12" fill="#bcdf74"/>
+  <path d="M30 20Q19 22 16 11q13-1 14 9" fill="#76c587"/>
+</svg>
