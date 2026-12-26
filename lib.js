@@ -13,7 +13,7 @@ const norm = s => String(s??'').toLowerCase().replace(/[\s\-_'’·,.()（）/]/
 const zh = name => Object.hasOwn(d.zh,name) ? d.zh[name] : name
 const en = name => Object.hasOwn(d.aliases,name) ? d.aliases[name] : name
 const list = rows => rows?.map(zh).join('、') || '—'
-const items = rows => rows?.map(i=>zh(i.name)+' ×'+i.quantity).join('、') || '—'
+const items = rows => rows?.map(i=>zh(i.name)+(i.quality?'（'+i.quality+'）':'')+' ×'+(i.quantity??1)).join('、') || '—'
 const equal = (a,b) => !!b && (norm(en(a))===norm(b) || norm(a)===norm(zh(b)))
 const matches = (a,r) => equal(a,r.name) || equal(a,r.seedName)
 const own = (o,k) => Object.hasOwn(o,k)
@@ -112,9 +112,9 @@ function cropQuery(a) {
 const windows={morning:[6,12],noon:[11,14],afternoon:[12,18],evening:[17,22],night:[18,26]}
 const hour = (h,ap) => +h%12+(ap==='PM'?12:0)
 const formatted = t => t?.replace(/(\d+):00 (AM|PM)/g,(_,h,ap)=>String(hour(h,ap)).padStart(2,'0')+':00') || '全天'
-function during(text,time) {
-  if (!text || !own(windows,time)) return true
-  const [lo,hi]=windows[time]
+function during(text,time,hourOfDay) {
+  if (!text || (hourOfDay==null && !own(windows,time))) return true
+  const [lo,hi]=hourOfDay==null ? windows[time] : [hourOfDay,hourOfDay+1]
   return text.split(',').some(part=>{
     const hours=[...part.matchAll(/(\d+):00 (AM|PM)/g)].map(m=>hour(m[1],m[2]))
     if (hours.length!==2) return true
@@ -129,6 +129,18 @@ function fishRow(raw,a) {
   const {season,day,time,weather,category}=a
   let eligible=true
   let note=d.fishNotes[r.name]
+  if (r.name==='Squid' && season==='winter' && [12,13].includes(day)) {
+    r.time='6:00 AM – 2:00 AM'
+    note='鱿鱼节海滩全天，活动 06:10 开始'
+  }
+  if (r.name==='Rainbow Trout' && season==='summer' && [20,21].includes(day)) {
+    note='鳟鱼大赛期间仅煤矿森林河流全天可钓，活动 06:10 开始'
+    if (loc==='Forest River' || (!loc && (!during(r.time,time,a.hour) || ['rain','storm','green-rain'].includes(weather)))) {
+      r.time='6:00 AM – 2:00 AM'
+      r.weather='both'
+      r.location='Forest River'
+    }
+  }
   if (loc==='Night Market' && ['Octopus','Sea Cucumber','Super Cucumber'].includes(r.name))
     Object.assign(r,{category:'night-market',location:'Night Market submarine'})
   if (r.category==='night-market') {
@@ -149,13 +161,13 @@ function fishRow(raw,a) {
   if (season && r.seasons?.length && !r.seasons.some(s=>[season,'all','any'].includes(s))) eligible=false
   if (weather && ['sunny','rainy'].includes(r.weather) &&
       (r.weather==='rainy')!==['rain','storm','green-rain'].includes(weather)) eligible=false
-  if (!during(r.time,time)) eligible=false
-  const place=norm(loc)
+  if (!during(r.time,time,a.hour)) eligible=false
+  const place=norm(['Forest River','River (Town)'].includes(loc)?'River':loc)
   const region=norm(r.location)
   if (loc && !region.includes(place==='beach'?'ocean':place) && !(place==='lake'&&region.includes('pond'))) eligible=false
   if (!a.name) {
     if (!category && !['regular','night-market'].includes(r.category)) return
-    if (!category && !loc && !r.location.split(', ').some(p=>['River','Ocean','Mountain Lake','Forest Pond','Town','Farm'].includes(p))) return
+    if (!category && !loc && !r.location.split(', ').some(p=>['River','Forest River','Ocean','Mountain Lake','Forest Pond','Town','Farm'].includes(p))) return
     if (!eligible) return
   }
   return {name:r.name,eligible,where:r.location.split(', ').map(p=>d.placeLabels[p]||p).join(' / '),
@@ -204,7 +216,7 @@ function plan({season, day, weather='sunny', luck='neutral', full=false}) {
   const available=fish({season,day,weather})
   const ready=crops({season,day})
   return join([date(season,day)+' 周'+'一二三四五六日'[(day-1)%7]+' · '+d.weather[weather]+' · '+luckName,
-    ...events,...birthdays,shops.length&&'轮换商品（需解锁）',...shops,
+    ...events,events.length&&wiki('Festivals'),...birthdays,shops.length&&'轮换表（需解锁，若节日关门则无法购买）',...shops,
     '常规水域 · '+available.length+' 种',
     ...available.slice(0,full?available.length:8).map(r=>join([zh(r.name)+' '+r.where+' '+r.time+' '+r.price+'g '+r.weather,r.note])),
     '今日可播种 · '+ready.length+' 种',
@@ -262,6 +274,14 @@ function lookup(q) {
   const season=seasons.find(s=>q.includes(d.season[s])||q.toLowerCase().includes(s))
   const day=Number(q.match(/(\d{1,2})\s*[日号]/)?.[1])
   const persons=db.get('villagers').filter(r=>names.includes(r.name))
+  const festival = Object.entries(d.festivals).find(([key,t])=>q.includes(t[0])||q.toLowerCase().includes(key.toLowerCase())||(key==='Egg Festival'&&q.includes('蛋节')))
+  if (festival && !/收集包|生日|送礼/.test(q)) {
+    const [key,info]=festival
+    for (const s of db.get('seasons')) {
+      const f=s.festivals.find(x=>x.name===key)
+      if (f) return join([date(s.id,f.startDay)+(f.endDay>f.startDay?'至'+date(s.id,f.endDay):''), ...info, wiki(key)])
+    }
+  }
   if (season && /轮换|上架|商店|节日|活动|书商|日历/.test(q)) {
     if (day>28) return '日期应在 1 到 28 日之间。'
     const result=[]
@@ -277,7 +297,7 @@ function lookup(q) {
     const target=names.find(n=>db.get('bundles').some(b=>b.name===n||b.items?.some(i=>i.name===n)))
     const hits=db.get('bundles').filter(b=>!!b.remixBundle===/混合|重混|remix/i.test(q) && b.type!=='joja mart' &&
       (!room||room===b.room) && (target?(b.name===target||b.items?.some(i=>i.name===target)):(!season||b.name.toLowerCase().startsWith(season))))
-    return join([...hits.map(b=>label(b)+' 需 '+b.itemsRequired+' 项，'+(items(b.items))+'，奖励 '+(b.reward?items([b.reward]):'—')),
+    return join([...hits.map(b=>label(b)+(b.type==='gold'?' 需 '+b.goldCost+'g':' 需 '+b.itemsRequired+' 项，'+items(b.items))+'，奖励 '+(b.reward?items([b.reward]):'—')),
       !hits.length&&'没有匹配的收集包。',wiki('Bundles')])
   }
   if (persons.length || /最爱|生日|送礼|送给谁|送谁|讨厌|喜欢|结婚|村民|好感|礼物/.test(q))
@@ -299,16 +319,130 @@ function lookup(q) {
   return search({keyword:names[0]||q})
 }
 
+
+const areas = {
+  mines:'The Mines', skull:'Skull Cavern', volcano:'Volcano Dungeon',
+  quarry:'Quarry', dangerous:'Dangerous Mines', dangerousSkull:'Dangerous Skull Cavern'
+}
+const monsters = db.get('monsters').flatMap(m=>[m,...(m.variants||[])])
+const materials = db.get('minerals')
+const drops = db.get('monster-loot')
+const goals = db.get('monster-slayer-goals')
+
+// Exact floor ranges and general-area records have different evidential value.
+function levelRange(source) {
+  if (source.startsWith('Dust Sprites (')) {
+    const range=/Floors (\d+)-(\d+)/.exec(source)
+    return range && [+range[1],+range[2]]
+  }
+  const match=/^The Mines \(Floors? (\d+)(?:-(\d+)|\+)\)$/.exec(source)
+  return match && [+match[1], +(match[2]||120)]
+}
+function zoneMatch(text,area) {
+  if (area==='mines' && text.startsWith('Dust Sprites (')) return true
+  if (area==='mines') return !text.includes('Dangerous') && /\bMines\b/.test(text)
+  if (area==='skull') return !text.includes('Dangerous') && text.includes('Skull Cavern')
+  return text.includes(areas[area])
+}
+function mineQuery({area, floor, target}) {
+  if (area && !own(areas,area)) return '矿区参数无效。'
+  if (floor && area && area!=='mines') return '只有普通矿井能按层筛选，其他矿区请省略 floor。'
+  if (floor) area='mines'
+  if (!target && !area) return '请指定矿石、怪物、战利品或矿区，也可直接给出普通矿井层数。'
+  const matchesTarget=r=>equal(target,r.name) || equal(target,r.id)
+  const summary=[]
+  const exact=[]
+  const general=[]
+  const foundDrop=target&&drops.find(matchesTarget)
+  const foundGoal=target&&goals.find(matchesTarget)
+  if (foundDrop) summary.push(label(foundDrop)+' 的掉落来源：'+list(foundDrop.droppedBy))
+  const goalText=g=>'讨伐目标 '+g.name+' ×'+g.killTarget+'，奖励 '+zh(g.reward.name)
+  if (foundGoal) summary.push(goalText(foundGoal))
+  function include(r,text,locations) {
+    const sources=locations||[]
+    const matching=area?sources.filter(x=>zoneMatch(x,area)):sources
+    if (!area || matching.length) {
+      if (floor) {
+        const inRange=matching.filter(s=>{
+          const range=levelRange(s)
+          return range && range[0]<=floor && floor<=range[1]
+        })
+        if (inRange.length) exact.push(text+' · '+inRange.join(' / '))
+        else {
+          const others=matching.filter(s=>!levelRange(s))
+          if (others.length) general.push(text+' · '+others.join(' / '))
+          else if (target && matchesTarget(r)) summary.push(label(r)+' 的记录区间不含该层：'+matching.join(' / '))
+        }
+      } else exact.push(text+' · '+(matching.join(' / ')||'未标地点'))
+    } else if (target && matchesTarget(r) && sources.length) summary.push(label(r)+' 其他来源：'+sources.join(' / '))
+  }
+  for (const r of materials) {
+    if (target && !matchesTarget(r)) continue
+    include(r,'矿物或资源 '+label(r),r.locations)
+    if (target) {
+      const shop=db.get('blacksmith-shop').find(s=>s.name===r.name)
+      if (shop && shop.priceYear1!=null && shop.priceYear2!=null) summary.push('铁匠铺第 1 年 '+shop.priceYear1+'g，第 2 年起 '+shop.priceYear2+'g')
+    }
+  }
+  for (const m of monsters) {
+    if (target && !matchesTarget(m) && !(equal(target,'Coal') && m.name==='Dust Sprite') && !foundDrop?.droppedBy.includes(m.name)
+        && !foundGoal?.monsters.some(x=>x===m.name||x===m.id)) continue
+    const loot=drops.filter(r=>r.droppedBy.includes(m.name)||m.lootIds?.includes(r.id)).map(r=>r.name)
+    const goal=goals.find(g=>g.monsters.some(n=>n===m.name||n===m.id))
+    const detail=['怪物 '+label(m),m.dangerous&&'危险模式',m.hp!=null&&'生命 '+m.hp,
+      m.damage!=null&&'伤害 '+m.damage,loot.length&&'掉落 '+list(loot),
+      m.name==='Dust Sprite'&&'可掉煤炭（见 Coal 条目）',
+      target && goal && goal!==foundGoal && goalText(goal)].filter(Boolean).join(' · ')
+    include(m,detail,m.locations)
+  }
+  return join([floor?'普通矿井 '+floor+' 层，按记录区间筛选，不能保证刷新。':area&&areas[area],
+    ...summary,...exact, !exact.length && '没有直接匹配的地点记录。',
+    general.length&&'以下只确认矿区或特殊条件，不能确认该层可获得。',...general,
+    wiki(area?areas[area]:en(target))])
+}
+
+const foragePlaces={
+  '巴士站':'Bus Stop','公交站':'Bus Stop','海滩':'The Beach','海边':'The Beach',
+  '山区':'Mountain','深山':'Mountain','铁路':'Railroad','铁路站':'Railroad',
+  '煤矿森林':'Cindersap Forest','森林':'Cindersap Forest','秘密森林':'Secret Woods',
+  '鹈鹕镇':'Pelican Town','小镇':'Pelican Town','姜岛':'Ginger Island','沙漠':'Calico Desert',
+  '偏远森林':'Backwoods','农场山洞':'Farm Cave','森林农场':'Forest Farm','矿井':'Mines'
+}
+function forageQuery({name,season,day,location}) {
+  const where=norm(foragePlaces[location]||location)
+  const results=[]
+  for (const r of db.get('forageables')) {
+    if (name && !equal(name,r.name)) continue
+    const inArea=!where || norm(r.locations).includes(where)
+    const valid=(!season||r.seasons.includes(season))&&inArea
+    if (!valid && !name) continue
+    const window=/\b(Spring|Fall) (\d+)-(\d+)/.exec(r.locations)
+    let note=''
+    if (window && day && season) {
+      const active=season===window[1].toLowerCase() && +window[2]<=day && day<=+window[3]
+      note=active?'在灌木采摘窗口内':'不在灌木采摘窗口内，其他来源另计'
+      if (!name && !active && r.name==='Salmonberry') continue
+    }
+    results.push([label(r),!valid&&'不符合当前筛选',r.seasons.map(s=>d.season[s]).join('、'),
+      r.locations, note, r.sellPrice!=null&&r.sellPrice+'g'].filter(Boolean).join(' · '))
+  }
+  return join(['采集及相关资源，包含特殊获取方式。地点匹配不保证当天刷新。',
+    ...results,!results.length&&'没有匹配记录，请尝试放宽地点或季节。',wiki('Foraging')])
+}
+
+
 export function query(tool,a={}) {
   if (!a || typeof a!=='object' || Object.values(a).some(v=>!['number','boolean','string'].includes(typeof v)||String(v).length>1000))
     return '请检查参数类型和长度。'
-  for (const [key,min,max] of [['day',1,28],['budget',0,1e12],['plots',1,1e9],['offset',0,1e6],['start',0,1e6]])
+  for (const [key,min,max] of [['hour',6,25],['floor',1,120],['day',1,28],['budget',0,1e12],['plots',1,1e9],['offset',0,1e6],['start',0,1e6]])
     if (own(a,key) && (!Number.isInteger(a[key])||a[key]<min||a[key]>max)) return key+' 需要 '+min+' 至 '+max+' 的整数。'
+  for (const key of ['target','name','location','keyword','question','module','area','season','weather','time','luck','sort','category'])
+    if (own(a,key) && typeof a[key]!=='string') return '请使用文本参数 '+key
   if (['sv_crop','sv_day'].includes(tool)&&(!a.day||!a.season)) return '请提供季节与日期。'
   if (own(a,'season')&&!seasons.includes(a.season)) return '未知季节。'
   if (own(a,'weather')&&!own(d.weather,a.weather)) return '未知天气。'
   if (own(a,'luck')&&!own(d.luck,a.luck)) return '未知运气。'
-  const actions={sv_day:plan,sv_crop:cropQuery,sv_fish:fishQuery,sv_search:search,
+  const actions={sv_mine:mineQuery,sv_forage:forageQuery,sv_day:plan,sv_crop:cropQuery,sv_fish:fishQuery,sv_search:search,
     sv_wiki:({question})=>typeof question==='string'&&question.trim()?lookup(question):'请提供完整问题。'}
   if (!own(actions,tool)) return '没有这个工具。'
   const answer=actions[tool](a)

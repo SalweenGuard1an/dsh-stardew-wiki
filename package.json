@@ -1,10 +1,32 @@
 {
   "name": "dsh-stardew-wiki",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
-  "description": "星露谷手记 · 自带中文百科、钓鱼筛选、收成计算和农场日历的 DeepSeek Harness 预设。",
-  "exports": { ".": "./index.js", "./locale/*.json": "./locale/*.json", "./icon": "./icon.svg" },
-  "files": ["cordis.patch.yml", "index.js", "lib.js", "dictionary.json", "locale", "icon.svg", "data", "wiki_docs", "README.md", "DATA-LICENSE.txt", "NOTICE.md"],
-  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
+  "description": "星露谷手记 · 11 个原生技能，支持每日报告、行动路线、钓鱼、挖矿和农场规划。",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "cordis.patch.yml",
+    "index.js",
+    "lib.js",
+    "dictionary.json",
+    "locale",
+    "icon.svg",
+    "data",
+    "wiki_docs",
+    "README.md",
+    "DATA-LICENSE.txt",
+    "NOTICE.md",
+    "skills"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
 }
